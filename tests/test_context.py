@@ -153,6 +153,56 @@ class ContextTests(unittest.TestCase):
         self.assertEqual(len({body["state"] for body in client.bodies}), 1)
         self.assertTrue(rec["context"]["truncated"])
 
+    def test_grouping_adapts_state_before_full_catalog_overflow(self):
+        r = row(count=32)
+        client = FakeClient()
+
+        # Calculate a budget using a representative group of eight options.
+        grouped_actor = {
+            **actor(r),
+            "options": r["options"][:8]
+        }
+        grouped_fixed = self.counter({
+            **grouped_actor,
+            "state": ""
+        })
+
+        budget = Budget(grouped_fixed + 200, 16)
+
+        # Verify that the complete catalog exceeds the available budget.
+        full_fixed = self.counter({
+            **actor(r),
+            "state": ""
+        })
+        self.assertGreater(full_fixed, budget.available)
+
+        rec = asyncio.run(
+            evaluate_row(
+                r,
+                self.counter,
+                budget,
+                client,
+                PROVIDERS["jev"],
+                cap=8,
+                seed=7
+            )
+        )
+
+        self.assertTrue(rec["ok"], rec)
+
+        seen = set()
+        for body in client.bodies:
+            seen.update(body["questions"]["decision"]["criteria"])
+
+        self.assertEqual(
+            seen,
+            {o["name"] for o in r["options"]}
+        )
+        self.assertEqual(
+            len({body["state"] for body in client.bodies}),
+            1
+        )
+
     def test_capacity_rejection_stays_explicit(self):
         class Reject(FakeClient):
             async def call(self, body): raise ApiError(400, "cache-key", context=True)

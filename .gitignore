@@ -11,3 +11,5 @@ runs/
 .env.*
 !.env.example
 .DS_Store
+preflight-results.jsonl/
+results/

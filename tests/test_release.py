@@ -50,6 +50,32 @@ class ScoringTests(unittest.TestCase):
         for records in [[dict(id="unknown")], [dict(id=r["id"])]*2,
                         [dict(id=r["id"], actor_sha256="wrong")]]:
             with self.assertRaises(ValueError): score_predictions([r], records)
+    def test_unsupported_grouping_is_excluded_but_counted(self):
+        data = []
+        for i in range(2):
+            item = row()
+            item["id"] = str(i)
+            data.append(item)
+
+        predictions = [
+            dict(id="0", probabilities=[1, 0, 0, 0]),
+            dict(
+                id="1",
+                ok=False,
+                status="unsupported_grouping"
+            )
+        ]
+
+        values = score_predictions(data, predictions)
+        summary = summarize(values)
+
+        self.assertEqual(summary["coverage"], 0.5)
+        self.assertEqual(summary["hard_single"]["accuracy_valid"], 1.0)
+        self.assertEqual(summary["hard_single"]["accuracy_all"], 0.5)
+        self.assertEqual(
+            summary["invalid_statuses"]["unsupported_grouping"],
+            1
+        )
 
 
 class DownloadTests(unittest.TestCase):
