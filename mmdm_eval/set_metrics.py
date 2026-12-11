@@ -36,6 +36,27 @@ def evaluate_hard_set(option_ids, correct_ids, probabilities, *,
     positive = [v for i, v in zip(ids, p) if i in gold]
     negative = [v for i, v in zip(ids, p) if i not in gold]
     mass = math.fsum(positive)
+    largest_negative = max(negative, default=0.0)
+    mean_correct = mass / k
+
+    separation_terms = []
+    for value in positive:
+        denominator = max(value, mean_correct) + largest_negative
+        term = (
+            max(value - largest_negative, 0.0) / denominator
+            if denominator > 0 else 0.0
+        )
+        separation_terms.append(term)
+
+    sb_f_separation = math.fsum(separation_terms) / k
+
+    squared_mass = math.fsum(value * value for value in positive)
+    sb_f_balance = (
+        mass * mass / (k * squared_mass)
+        if squared_mass > 0 else 0.0
+    )
+
+    sb_f = sb_f_separation * sb_f_balance
     margin = min(positive) - max(negative) if negative else None
     # A tie across the boundary cannot pass by option-order tie breaking.
     exact = float(margin > tie_tolerance) if negative else 1.0
@@ -61,6 +82,9 @@ def evaluate_hard_set(option_ids, correct_ids, probabilities, *,
         'within_set_tv_to_uniform': tv, 'within_set_balance': balance,
         'uniform_target_brier': math.fsum((a - b) ** 2 for a, b in zip(p, q)),
         'chance_topk_exact': 1 / math.comb(len(ids), k),
+        'sb_f_separation': sb_f_separation,
+        'sb_f_balance': sb_f_balance,
+        'sb_f': sb_f,
     }
     if predicted_ids is not None:
         if not isinstance(predicted_ids, (list, tuple)):
