@@ -20,6 +20,7 @@ from urllib.parse import urlparse
 GROUPABLE = {
     ("mmdm_v2_revision_workflow", "skill_composition"),
     ("mmdm_v2_practical_plans", "plan_comparison"),
+    ("mmdm", "plan_comparison"),
     ("toolret", "tool_relevance"), ("skillsbench", "skill_composition"),
     ("skillsbench", "skill_bundle_selection"),
     ("skilldag", "skill_selection"),
