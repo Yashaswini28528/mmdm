@@ -42,6 +42,16 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual(values[0]["score_mae"], 0)
         self.assertEqual(values[1]["correct"], 1)
         self.assertEqual(values[1]["native_set_balance"], 1)
+        self.assertAlmostEqual(values[1]["sb_f"], 0.6)
+        summary = summarize(values)
+        self.assertEqual(summary["native_set_sb_f"]["n"], 1)
+        self.assertAlmostEqual(summary["native_set_sb_f"]["mean"], 0.6)
+
+        zero_mass = score_predictions(
+            [hard_set],
+            [dict(id="set", probabilities=[0, 0, 0.6, 0.4])]
+        )
+        self.assertEqual(zero_mass[0]["sb_f"], 0.0)
         tie = score_predictions([hard_set], [dict(id="set", probabilities=[.4, .2, .2, .2])])
         self.assertEqual(tie[0]["correct"], 0)
 
