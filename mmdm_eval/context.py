@@ -71,9 +71,18 @@ never silently replaced with 65,535 or a character-based approximation.
 
     def __call__(self, value):
         import json
-        body = self.render(value)
-        text = json.dumps(body, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-        return self.text_tokens(text)
+
+        rendered = self.render(value)
+
+        if not isinstance(rendered, str):
+            rendered = json.dumps(
+                rendered,
+                ensure_ascii=False,
+                separators=(",", ":"),
+                allow_nan=False,
+            )
+
+        return self.text_tokens(rendered)
 
 
 def adapt_state(row, counter, budget):

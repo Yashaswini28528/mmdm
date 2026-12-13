@@ -9,12 +9,138 @@ import types
 import unittest
 from unittest.mock import patch
 
-from mmdm_eval.common import file_sha
+from mmdm_eval.common import actor as make_actor, file_sha
+from mmdm_eval.grouped_choice import (
+    PROTOCOL,
+    ordered,
+    partition,
+    rank,
+    select_hierarchical,
+)
 from mmdm_eval.download import DATASET_REVISION, resolve_dataset, resolve_tokenizer
 from mmdm_eval.metrics import summarize
 from mmdm_eval.runner import run
 from mmdm_eval.scoring import score_predictions
 from test_context import CharacterCounter, row
+
+class GroupedChoiceTests(unittest.TestCase):
+
+    def test_partition_preserves_every_option_without_overflow(self):
+        ids = [str(i) for i in range(23)]
+
+        groups = partition(ids, 8)
+
+        self.assertEqual(groups, [
+            ids[0:8],
+            ids[8:16],
+            ids[16:24],
+        ])
+        self.assertEqual(
+            [item for group in groups for item in group],
+            ids
+        )
+        self.assertTrue(all(len(group) <= 8 for group in groups))
+
+    def test_ordered_is_deterministic(self):
+        ids = [str(i) for i in range(20)]
+
+        first = ordered(ids, 7, "case-1", "r0")
+        second = ordered(ids, 7, "case-1", "r0")
+
+        self.assertEqual(first, second)
+        self.assertEqual(set(first), set(ids))
+
+    def test_rank_selects_highest_probabilities(self):
+        ids = ["A", "B", "C", "D"]
+        probabilities = [0.1, 0.6, 0.2, 0.1]
+
+        selected, tie = rank(ids, probabilities, 2)
+
+        self.assertEqual(selected, ["B", "C"])
+        self.assertFalse(tie)
+
+    def test_rank_detects_cutoff_tie(self):
+        ids = ["A", "B", "C", "D"]
+        probabilities = [0.5, 0.3, 0.3, 0.1]
+
+        selected, tie = rank(ids, probabilities, 2)
+
+        self.assertEqual(selected, ["A", "B"])
+        self.assertTrue(tie)
+
+    def test_selection_does_not_depend_on_gold_labels(self):
+        source = row(count=12)
+
+        async def fake_query(subset, path):
+            ids = [option["id"] for option in subset["options"]]
+            weights = list(range(len(ids), 0, -1))
+            total = sum(weights)
+            return [w / total for w in weights], {}
+
+        first_actor = make_actor(source)
+
+        first = asyncio.run(
+            select_hierarchical(
+                first_actor, fake_query, cap=5, k=2, seed=7
+            )
+        )
+
+        changed_source = deepcopy(source)
+        changed_source["gold"] = [0.0] * 11 + [1.0]
+        changed_source["correct_option_ids"] = ["11"]
+
+        second_actor = make_actor(changed_source)
+
+        second = asyncio.run(
+            select_hierarchical(
+                second_actor, fake_query, cap=5, k=2, seed=7
+            )
+        )
+
+        self.assertEqual(first_actor, second_actor)
+        self.assertEqual(first["selected"], second["selected"])
+        self.assertEqual(first["trace"], second["trace"])
+
+    def test_hierarchical_selection_reduces_catalog(self):
+        actor = {
+            "question": "Choose the best option",
+            "options": [
+                {"id": str(i), "name": f"Option {i}", "criteria": "Test"}
+                for i in range(20)
+            ],
+        }
+
+        calls = []
+
+        async def fake_query(subset, path):
+            ids = [option["id"] for option in subset["options"]]
+            calls.append(ids)
+
+            # Deterministic mock: lower option IDs get higher scores.
+            weights = list(range(len(ids), 0, -1))
+            total = sum(weights)
+            probabilities = [w / total for w in weights]
+
+            return probabilities, {"mock": True}
+
+        result = asyncio.run(
+            select_hierarchical(
+                actor,
+                fake_query,
+                cap=8,
+                k=2,
+                seed=7,
+            )
+        )
+
+        self.assertEqual(result["protocol"], PROTOCOL)
+        self.assertEqual(result["original_option_count"], 20)
+        self.assertEqual(result["probability_scope"], "final_survivor_set_only")
+        self.assertEqual(len(result["selected"]), 2)
+        self.assertLess(len(result["final_ids"]), 20)
+        self.assertTrue(calls)
+        self.assertTrue(all(len(call) <= 8 for call in calls))
+
 
 
 class ScoringTests(unittest.TestCase):

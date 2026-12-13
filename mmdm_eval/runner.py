@@ -8,7 +8,13 @@ from pathlib import Path
 import time
 
 from .common import actor, digest, dump, file_sha, json, jsonl, parse_native, rows, save, wire
-from .client import ApiError, Client, PROVIDERS, ProviderBlocked
+from .client import (
+    ApiError,
+    Client,
+    PROVIDERS,
+    ProviderBlocked,
+    ollama_prompt_text,
+)
 from .context import Budget, FixedFieldsTooLong, JsonTokenizerCounter, PROTOCOL, adapt_state
 from .grouped_choice import ContextCapacityError, score_selection, select_hierarchical
 from .metrics import label_kind, score, summarize
@@ -28,12 +34,25 @@ GROUPABLE = {
 }
 
 
-def request_counter(tokenizer, model, role):
-    return JsonTokenizerCounter(
+def request_counter(tokenizer, model, role, provider):
+    if provider == "ollama":
+        render = lambda value: ollama_prompt_text(
+            wire(value, model)[0]
+        )
+        serialization = "ollama-system-user-prompt-v1"
+    else:
+        render = lambda value: wire(value, model)[0]
+        serialization = "compact-wire-json-utf8-v1"
+
+    counter = JsonTokenizerCounter(
         tokenizer,
-        lambda value: wire(value, model)[0],
+        render,
         tokenizer_role=role
     )
+
+    counter.identity["serialization"] = serialization
+
+    return counter
 
 
 def prepare_row(row, counter, budget, cap):
@@ -297,7 +316,8 @@ async def run(args, *, counter_override=None, client_factory=Client):
                 revision=getattr(args, "tokenizer_revision", None)
             ),
             config["model"],
-            args.tokenizer_role
+            args.tokenizer_role,
+            args.provider
         )
 
         identity = dict(
